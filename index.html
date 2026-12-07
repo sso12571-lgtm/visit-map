@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b5d63">
+<title>방문 지도</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--teal:#0b5d63;--pink:#ff3d7f;--ink:#16181c;--mute:#5d636b;--line:#e3e5e8;--bg:#fff;--card:#f5f6f7;--ok:#1f8a4c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;font:16px/1.45 system-ui,-apple-system,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--bg)}
+button{font:inherit;min-height:44px;border-radius:10px;border:0;cursor:pointer}
+input,textarea{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto}
+/* 상단 진행률 */
+#top{background:var(--teal);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px}
+#top .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#top b{font-size:22px}
+#bar{height:8px;background:rgba(255,255,255,.25);border-radius:4px;margin-top:6px;overflow:hidden}
+#bar i{display:block;height:100%;background:var(--pink);width:0;transition:width .3s}
+#warn{display:none;background:#fff3cd;color:#6b4e00;font-size:14px;padding:8px 14px}
+/* 화면 */
+main{position:relative;overflow:hidden}
+.view{position:absolute;inset:0;overflow-y:auto;background:var(--bg);display:none;padding:12px 12px 90px}
+.view.on{display:block}
+#map{position:absolute;inset:0}
+#mapview{padding:0}
+/* 하단 탭 */
+nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:#fff;padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;color:var(--mute);border-radius:0;min-height:56px;font-size:14px;font-weight:600}
+nav button.on{color:var(--teal);box-shadow:inset 0 3px 0 var(--teal)}
+nav button small{display:block;font-size:12px;font-weight:400}
+/* 핀 */
+.pin{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pink);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:grid;place-items:center}
+.pin span{transform:rotate(45deg);color:#fff;font-weight:800;font-size:14px}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35),0 1px 4px rgba(0,0,0,.4)}
+.fab{position:absolute;right:12px;z-index:500;width:52px;height:52px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:22px;display:grid;place-items:center}
+#locBtn{bottom:24px}#fitBtn,#layerBtn{font-size:15px;font-weight:700;color:var(--teal)}#fitBtn{bottom:86px}#layerBtn{bottom:148px}
+#placeHint{display:none;position:absolute;top:10px;left:10px;right:10px;z-index:500;background:var(--ink);color:#fff;padding:10px 12px;border-radius:10px;font-size:15px}
+/* 바텀시트 */
+#sheet{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));z-index:1000;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.25);max-height:72vh;overflow-y:auto;transform:translateY(calc(100% + 140px));visibility:hidden;transition:transform .25s;padding:8px 14px 16px}
+#sheet.on{transform:none;visibility:visible}
+#sheet .grab{width:40px;height:5px;background:#ccc;border-radius:3px;margin:4px auto 10px}
+#sheetHead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#sheetHead h2{font-size:19px;margin:0}
+.x{background:var(--card);width:44px;font-size:20px}
+.card{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px}
+.card.done{background:var(--card);opacity:.65}
+.card h3{margin:0 0 6px;font-size:18px}
+.card h3 small{font-weight:400;color:var(--mute);font-size:14px}
+dl{display:grid;grid-template-columns:5.5em 1fr;gap:4px 8px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;word-break:break-all}
+dd a{color:var(--teal);font-weight:700}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.acts>*{flex:1 1 120px}
+.b-ok{background:var(--pink);color:#fff;font-weight:700;font-size:17px}
+.b-sub{background:var(--card);color:var(--ink);font-weight:600}
+a.b-sub{display:grid;place-items:center;text-decoration:none;border-radius:10px;min-height:44px}
+/* 목록 */
+.li{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:#fff}
+.li .t{flex:1;min-width:0}
+.li .t b{display:block}
+.li .t span{color:var(--mute);font-size:14px}
+.li .d{font-size:13px;color:var(--teal);font-weight:700;white-space:nowrap}
+h2.sec{font-size:18px;margin:6px 2px 10px}
+.empty{color:var(--mute);text-align:center;padding:40px 10px}
+.big{font-size:40px;font-weight:800;color:var(--pink);line-height:1}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 14px}
+legend{font-weight:700;padding:0 6px}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.help{font-size:14px;color:var(--mute);margin:6px 0}
+.danger{background:#fff;border:1px solid #d33;color:#d33;font-weight:600;width:100%;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;z-index:2000;font-size:15px;display:none;max-width:90vw;text-align:center}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="row"><span>오늘 진행</span><span><b id="doneN">0</b> / <span id="allN">0</span>건 완료</span></div>
+    <div id="bar"><i></i></div>
+  </header>
+  <main>
+    <div id="warn"></div>
+    <section class="view on" id="mapview">
+      <div id="map"></div>
+      <div id="placeHint"></div>
+      <button class="fab" id="layerBtn" aria-label="지도 종류 바꾸기">일반</button>
+      <button class="fab" id="fitBtn" aria-label="전체 보기">전체</button>
+      <button class="fab" id="locBtn" aria-label="내 위치로">◎</button>
+    </section>
+    <section class="view" id="listview"><h2 class="sec">남은 방문지 <small id="sortNote" style="font-weight:400;color:var(--mute);font-size:14px"></small></h2><div id="list"></div></section>
+    <section class="view" id="doneview"></section>
+    <section class="view" id="addview">
+      <fieldset>
+        <legend>목록 가져오기</legend>
+        <p class="help">Claude가 준 목록(한 줄에 한 건, | 로 구분)을 그대로 붙여넣으세요.</p>
+        <textarea id="imp" rows="6" placeholder="온천동 222-5|시민로 374|강태윤|가정집|4578-7214|100 주택용|56170919646|0082B906|시내 L11|36.78184|127.00043"></textarea>
+        <div class="acts"><button class="b-ok" id="impBtn">추가하기</button></div>
+      </fieldset>
+      <fieldset>
+        <legend>한 건 직접 추가</legend>
+        <label>지번 주소 *</label><input id="f_jibun" placeholder="온천동 222-5">
+        <label>도로명 주소</label><input id="f_road" placeholder="시민로 374">
+        <div class="grid2"><div><label>고객명</label><input id="f_name"></div><div><label>상호</label><input id="f_biz"></div></div>
+        <div class="grid2"><div><label>휴대폰 (뒤 8자리)</label><input id="f_phone" inputmode="tel" placeholder="1234-5678"></div><div><label>계약종별</label><input id="f_kind" placeholder="100 주택용"></div></div>
+        <div class="grid2"><div><label>계기번호</label><input id="f_meter" inputmode="numeric"></div><div><label>인입주번호</label><input id="f_pole"></div></div>
+        <label>선로</label><input id="f_line" placeholder="시내 L11">
+        <label>지역 (주소 찾기에 사용)</label><input id="f_city" value="충청남도 아산시">
+        <div class="acts"><button class="b-ok" id="addSearch">주소로 위치 찾기</button><button class="b-sub" id="addTap">지도에서 직접 찍기</button></div>
+        <p class="help">주소로 못 찾으면 '지도에서 직접 찍기'로 위치를 눌러 주세요.</p>
+      </fieldset>
+      <fieldset>
+        <legend>정리</legend>
+        <button class="danger" id="clrDone">완료한 건 모두 지우기</button>
+        <button class="danger" id="clrAll">전체 목록 지우기 (새로 시작)</button>
+      </fieldset>
+    </section>
+  </main>
+  <nav>
+    <button class="on" data-v="mapview">지도<small id="navLeft"></small></button>
+    <button data-v="listview">목록</button>
+    <button data-v="doneview">완료<small id="navDone"></small></button>
+    <button data-v="addview">추가</button>
+  </nav>
+</div>
+<div id="sheet"><div class="grab"></div><div id="sheetHead"><h2 id="sheetTitle"></h2><button class="x" id="sheetX" aria-label="닫기">✕</button></div><div id="sheetBody"></div></div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const KEY="visit-map-v1";
+let R=[];let storeOK=true;
+try{R=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){storeOK=false}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){storeOK=false;warn("이 화면에서는 저장이 안 돼요. 앱을 닫으면 체크가 사라질 수 있어요.")}};
+const $=id=>document.getElementById(id);
+const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const warn=m=>{const w=$("warn");w.textContent=m;w.style.display="block"};
+const toast=m=>{const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2200)};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const phone=p=>{const d=String(p||"").replace(/\D/g,"");if(!d)return"";const n=d.length===8?"010"+d:d;return n.length===11?n.replace(/(\d{3})(\d{4})(\d{4})/,"$1-$2-$3"):p};
+const gkey=r=>r.lat==null?null:(+r.lat).toFixed(5)+","+(+r.lng).toFixed(5);
+const hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")};
+if(!storeOK)warn("이 화면에서는 저장이 안 돼요. 앱을 닫으면 목록이 사라질 수 있어요.");
+
+/* 지도 */
+const map=L.map("map",{zoomControl:false}).setView([36.7835,127.004],16);
+const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"});
+const sat=L.layerGroup([L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,maxNativeZoom:19,attribution:"위성: Esri, Maxar"}),L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,opacity:.8})]);
+let isSat=true;try{isSat=localStorage.getItem("visit-map-sat")!=="0"}catch(e){}
+(isSat?sat:osm).addTo(map);
+$("layerBtn").textContent=isSat?"일반":"위성";
+$("layerBtn").onclick=()=>{map.removeLayer(isSat?sat:osm);isSat=!isSat;(isSat?sat:osm).addTo(map);$("layerBtn").textContent=isSat?"일반":"위성";try{localStorage.setItem("visit-map-sat",isSat?"1":"0")}catch(e){}};
+L.control.zoom({position:"topleft"}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+let me=null,meAcc=null,myPos=null,follow=false;
+
+function groups(){const g=new Map();for(const r of R){const k=gkey(r);if(!k)continue;if(!g.has(k))g.set(k,[]);g.get(k).push(r)}return g}
+function drawPins(){
+  layer.clearLayers();
+  for(const[k,rs]of groups()){
+    const left=rs.filter(r=>!r.done).length;if(!left)continue;
+    const icon=L.divIcon({className:"",html:`<div class="pin"><span>${left}</span></div>`,iconSize:[34,34],iconAnchor:[17,40]});
+    L.marker([rs[0].lat,rs[0].lng],{icon}).addTo(layer).on("click",()=>openSheet(k));
+  }
+}
+function fitAll(){const pts=R.filter(r=>!r.done&&r.lat!=null).map(r=>[r.lat,r.lng]);if(myPos)pts.push(myPos);if(pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:18})}
+
+/* 내 위치 */
+if(!window.isSecureContext)warn("파일로 연 화면이라 휴대폰이 위치를 막고 있어요. 인터넷 주소(https)로 열어야 내 위치가 보여요.");
+else if(!("geolocation"in navigator))warn("이 브라우저에서는 위치를 쓸 수 없어요.");
+else navigator.geolocation.watchPosition(p=>{
+  myPos=[p.coords.latitude,p.coords.longitude];
+  if(!me){me=L.marker(myPos,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);meAcc=L.circle(myPos,{radius:p.coords.accuracy,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(map)}
+  else{me.setLatLng(myPos);meAcc.setLatLng(myPos).setRadius(p.coords.accuracy)}
+  if(follow)map.panTo(myPos);
+  if($("listview").classList.contains("on"))renderList();
+},e=>{warn(e.code===1?"위치 권한이 꺼져 있어요. 주소창 왼쪽 아이콘 → 권한 → 위치 허용을 눌러 주세요.":"내 위치를 찾을 수 없어요 ("+e.message+")")},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+$("locBtn").onclick=()=>{if(myPos){map.setView(myPos,Math.max(map.getZoom(),17));follow=true;toast("내 위치를 따라가요")}else toast("위치를 찾는 중이에요")};
+map.on("dragstart",()=>follow=false);
+$("fitBtn").onclick=()=>{follow=false;fitAll()};
+
+/* 거리 */
+const dist=(a,b)=>{const R0=6371000,t=Math.PI/180,x=(b[1]-a[1])*t*Math.cos((a[0]+b[0])/2*t),y=(b[0]-a[0])*t;return R0*Math.hypot(x,y)};
+const fmtD=m=>m<1000?Math.round(m)+"m":(m/1000).toFixed(1)+"km";
+
+/* 바텀시트 */
+let sheetKey=null;
+function card(r){
+  const ph=phone(r.phone);
+  return `<div class="card ${r.done?"done":""}"><h3>${esc(r.name||"이름 없음")} <small>${esc(r.biz||"")}</small></h3><dl>
+<dt>주소</dt><dd>${esc(r.road||"")}${r.road&&r.jibun?"<br>":""}${esc(r.jibun||"")}</dd>
+<dt>휴대폰</dt><dd>${ph?`<a href="tel:${ph.replace(/-/g,"")}">${esc(ph)}</a>`:"-"}</dd>
+<dt>계약종별</dt><dd>${esc(r.kind||"-")}</dd>
+<dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
+<dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
+</dl><div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${hm(r.doneAt)} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button>`}</div></div>`}
+function openSheet(k){
+  sheetKey=k;const rs=R.filter(r=>gkey(r)===k);if(!rs.length){closeSheet();return}
+  rs.sort((a,b)=>a.done-b.done);const left=rs.filter(r=>!r.done).length;const f=rs[0];
+  $("sheetTitle").textContent=(f.jibun?f.jibun.split(/\s+/).slice(0,2).join(" "):f.road||"방문지")+(rs.length>1?` · ${left}/${rs.length}건 남음`:"");
+  const nav=`<div class="acts"><a class="b-sub" href="nmap://route/walk?dlat=${f.lat}&dlng=${f.lng}&dname=${encodeURIComponent(f.jibun||f.road||"목적지")}&appname=visitmap">네이버 길찾기</a><a class="b-sub" href="kakaomap://route?ep=${f.lat},${f.lng}&by=FOOT">카카오 길찾기</a></div>`;
+  $("sheetBody").innerHTML=nav+rs.map(card).join("");
+  $("sheet").classList.add("on");
+}
+function closeSheet(){$("sheet").classList.remove("on");sheetKey=null}
+$("sheetX").onclick=closeSheet;
+map.on("click",e=>{if(placing){placeAt(e.latlng);return}closeSheet()});
+document.body.addEventListener("click",e=>{
+  const d=e.target.closest("[data-done]"),u=e.target.closest("[data-undo]"),o=e.target.closest("[data-open]");
+  if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();save();refresh();toast("완료! "+(r.name||""));if(sheetKey){const left=R.filter(x=>gkey(x)===sheetKey&&!x.done).length;left?openSheet(sheetKey):closeSheet()}}
+  if(u){const r=R.find(x=>x.id===u.dataset.undo);r.done=false;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
+  if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setView([r.lat,r.lng],18);openSheet(gkey(r))}
+});
+
+/* 목록 */
+function renderList(){
+  const rs=R.filter(r=>!r.done);
+  if(myPos){rs.forEach(r=>r._d=r.lat!=null?dist(myPos,[r.lat,r.lng]):1e9);rs.sort((a,b)=>a._d-b._d);$("sortNote").textContent="가까운 순"}else $("sortNote").textContent="";
+  $("list").innerHTML=rs.length?rs.map(r=>`<div class="li" data-open="${r.id}"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)}</span></div><div class="d">${r.lat==null?"위치 지정 필요":myPos?fmtD(r._d):""}</div></div>`).join(""):`<div class="empty">남은 방문지가 없어요.<br>'추가' 탭에서 목록을 넣어 주세요.</div>`;
+}
+function renderDone(){
+  const ds=R.filter(r=>r.done).sort((a,b)=>b.doneAt-a.doneAt);
+  $("doneview").innerHTML=`<div style="text-align:center;padding:14px 0 18px"><div class="big">${ds.length}</div><div style="color:var(--mute)">전체 ${R.length}건 중 완료</div></div>`+
+  (ds.length?ds.map(r=>`<div class="li"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)} · ${hm(r.doneAt)} 완료</span></div><button class="b-sub" data-undo="${r.id}" style="padding:0 12px">되돌리기</button></div>`).join(""):`<div class="empty">아직 완료한 곳이 없어요.</div>`);
+}
+function refresh(){
+  const n=R.length,dn=R.filter(r=>r.done).length;
+  $("doneN").textContent=dn;$("allN").textContent=n;$("bar").firstElementChild.style.width=n?dn/n*100+"%":"0";
+  $("navLeft").textContent=n?`${n-dn} 남음`:"";$("navDone").textContent=dn?`${dn}건`:"";
+  drawPins();renderList();renderDone();
+}
+function show(v){document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id===v));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));if(v==="mapview")setTimeout(()=>map.invalidateSize(),50);else closeSheet()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+
+/* 가져오기 */
+$("impBtn").onclick=()=>{
+  const lines=$("imp").value.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith("#"));
+  let add=0,skip=0,nopos=0;
+  const seen=new Set(R.map(r=>[r.jibun,r.name,r.meter].join("|")));
+  for(const ln of lines){
+    const f=ln.split("|").map(s=>s.trim());if(f.length<3){skip++;continue}
+    const r={id:uid(),jibun:f[0],road:f[1],name:f[2],biz:f[3],phone:f[4],kind:f[5],meter:f[6],pole:f[7],line:f[8],lat:parseFloat(f[9]),lng:parseFloat(f[10]),done:false,doneAt:null};
+    if(isNaN(r.lat)||isNaN(r.lng)){r.lat=null;r.lng=null;nopos++}
+    const k=[r.jibun,r.name,r.meter].join("|");if(r.meter&&seen.has(k)){skip++;continue}seen.add(k);R.push(r);add++;
+  }
+  save();refresh();$("imp").value="";
+  toast(`${add}건 추가`+(skip?`, ${skip}건 건너뜀`:"")+(nopos?`, ${nopos}건 위치 지정 필요`:""));
+  if(add){show("mapview");fitAll()}
+};
+
+/* 직접 추가 */
+let placing=null;
+function formRec(){const v=id=>$(id).value.trim();if(!v("f_jibun")&&!v("f_road")){toast("주소를 입력해 주세요");return null}
+  return{id:uid(),jibun:v("f_jibun"),road:v("f_road"),name:v("f_name"),biz:v("f_biz"),phone:v("f_phone"),kind:v("f_kind"),meter:v("f_meter"),pole:v("f_pole"),line:v("f_line"),lat:null,lng:null,done:false,doneAt:null}}
+function clearForm(){["f_jibun","f_road","f_name","f_biz","f_phone","f_kind","f_meter","f_pole","f_line"].forEach(i=>$(i).value="")}
+$("addSearch").onclick=async()=>{
+  const r=formRec();if(!r)return;
+  const same=R.find(x=>x.lat!=null&&x.jibun&&r.jibun&&x.jibun.split(" ").slice(0,2).join(" ")===r.jibun.split(" ").slice(0,2).join(" "));
+  if(same){r.lat=same.lat;r.lng=same.lng;R.push(r);save();refresh();clearForm();toast("같은 주소에 추가했어요");return}
+  toast("위치를 찾는 중…");
+  const city=$("f_city").value.trim();
+  const qs=[r.road&&city+" "+r.road,r.jibun&&city+" "+r.jibun.replace(/\s+\S*(층|호|공용).*$/,"")].filter(Boolean);
+  for(const q of qs){
+    try{const res=await fetch("https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=1&q="+encodeURIComponent(q));const j=await res.json();
+      if(j[0]){r.lat=+j[0].lat;r.lng=+j[0].lon;R.push(r);save();refresh();clearForm();show("mapview");map.setView([r.lat,r.lng],18);toast("추가했어요. 위치가 틀리면 핀을 지우고 직접 찍어 주세요");return}}catch(e){}
+  }
+  R.push(r);save();refresh();clearForm();toast("주소로 못 찾았어요. 지도에서 위치를 눌러 주세요");startPlace(r.id);
+};
+$("addTap").onclick=()=>{const r=formRec();if(!r)return;R.push(r);save();refresh();clearForm();startPlace(r.id)};
+function startPlace(id){placing=id;const r=R.find(x=>x.id===id);show("mapview");const h=$("placeHint");h.textContent=`'${r.jibun||r.road}' 위치를 지도에서 눌러 주세요`;h.style.display="block"}
+function placeAt(ll){const r=R.find(x=>x.id===placing);placing=null;$("placeHint").style.display="none";if(!r)return;
+  const near=R.find(x=>x!==r&&x.lat!=null&&dist([x.lat,x.lng],[ll.lat,ll.lng])<8);
+  if(near){r.lat=near.lat;r.lng=near.lng}else{r.lat=ll.lat;r.lng=ll.lng}save();refresh();toast("위치를 지정했어요")}
+
+$("clrDone").onclick=()=>{const n=R.filter(r=>r.done).length;if(!n){toast("완료한 건이 없어요");return}if(confirm(`완료한 ${n}건을 목록에서 지울까요?`)){R=R.filter(r=>!r.done);save();refresh()}};
+$("clrAll").onclick=()=>{if(!R.length)return;if(confirm(`전체 ${R.length}건을 모두 지우고 새로 시작할까요? 되돌릴 수 없어요.`)){R=[];save();refresh()}};
+
+refresh();
+if(R.length)fitAll();else{show("addview");toast("먼저 목록을 넣어 주세요")}
+}
+</script>
+</body>
+</html>
