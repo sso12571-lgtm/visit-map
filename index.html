@@ -8,6 +8,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 :root{--teal:#0b5d63;--pink:#ff3d7f;--ink:#16181c;--mute:#5d636b;--line:#e3e5e8;--bg:#fff;--card:#f5f6f7;--ok:#1f8a4c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -87,12 +90,23 @@ details.day[open] summary{border-bottom:1px solid var(--line)}
 .hrow{padding:10px 14px;border-bottom:1px solid var(--line);font-size:15px}
 .hrow:last-child{border-bottom:0}
 .hrow small{color:var(--mute);display:block}
-#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:3000;display:none;align-items:center;justify-content:center;padding:20px}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:5000;display:none;align-items:center;justify-content:center;padding:20px}
 #modal.on{display:flex}
 #modal .box{background:#fff;border-radius:16px;padding:20px;max-width:360px;width:100%}
 #modal h3{margin:0 0 8px;font-size:19px}
 #modal p{margin:0 0 16px;color:var(--mute)}
 .b-danger{background:#d33;color:#fff;font-weight:700}
+#login{position:fixed;inset:0;z-index:4000;background:linear-gradient(#142e6e,#081638);color:#fff;display:none;align-items:center;justify-content:center;padding:24px}
+#login.on{display:flex}
+#login .box{width:100%;max-width:360px}
+#login h1{font-size:28px;margin:0 0 4px}
+#login p{color:#c9d2ea;margin:0 0 20px;font-size:15px}
+#login label{color:#c9d2ea}
+#login input{background:#fff}
+#login .err{color:#ffd166;min-height:22px;font-size:14px;margin-top:8px}
+#login .acts button{min-height:50px}
+.who{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0}
+.who span{background:var(--card);border-radius:20px;padding:3px 10px;font-size:14px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;z-index:2000;font-size:15px;display:none;max-width:90vw;text-align:center}
 </style>
 </head>
@@ -115,6 +129,11 @@ details.day[open] summary{border-bottom:1px solid var(--line)}
     <section class="view" id="doneview"></section>
     <section class="view" id="resultview"></section>
     <section class="view" id="addview">
+      <fieldset>
+        <legend>내 계정</legend>
+        <p class="help" id="acctInfo"></p>
+        <div class="acts"><button class="b-sub" id="chName">이름 바꾸기</button><button class="b-sub" id="logout">로그아웃</button></div>
+      </fieldset>
       <fieldset>
         <legend>목록 가져오기</legend>
         <p class="help">Claude가 준 목록(한 줄에 한 건, | 로 구분)을 그대로 붙여넣으세요.</p>
@@ -155,6 +174,15 @@ details.day[open] summary{border-bottom:1px solid var(--line)}
   </nav>
 </div>
 <div id="sheet"><div class="grab"></div><div id="sheetHead"><h2 id="sheetTitle"></h2><button class="x" id="sheetX" aria-label="닫기">✕</button></div><div id="sheetBody"></div></div>
+<div id="login"><div class="box">
+<h1>방문 지도</h1><p>팀 아이디로 로그인하면 같은 팀끼리 목록과 완료 기록이 실시간으로 공유돼요.</p>
+<label>팀 아이디</label><input id="l_id" autocapitalize="off" autocomplete="username" placeholder="예: team1">
+<label>비밀번호 (6자 이상)</label><input id="l_pw" type="password" autocomplete="current-password">
+<label>내 이름 (완료한 사람 표시용)</label><input id="l_me" placeholder="예: 홍길동">
+<div class="err" id="l_err"></div>
+<div class="acts"><button class="b-ok" id="l_in">로그인</button></div>
+<div class="acts"><button class="b-sub" id="l_new" style="background:rgba(255,255,255,.12);color:#fff">새 팀 만들기</button></div>
+</div></div>
 <div id="toast"></div>
 <div id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="acts"><button class="b-sub" id="mNo">취소</button><button class="b-danger" id="mYes"></button></div></div></div>
 
@@ -164,13 +192,25 @@ const KAKAO_KEY="38427257e7493e5787a092b0fdcd4ca7";
 s.onload=()=>kakao.maps.load(start);
 s.onerror=()=>{const w=document.getElementById("warn");w.textContent="카카오 지도를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";w.style.display="block"};
 document.head.appendChild(s)})();
+const FB_CONFIG={apiKey:"AIzaSyAF-ROBKzZ_XulsVMxhMtc5h9hXLfzaVsw",authDomain:"visit-map-5552a.firebaseapp.com",projectId:"visit-map-5552a",storageBucket:"visit-map-5552a.firebasestorage.app",messagingSenderId:"304701847426",appId:"1:304701847426:web:01744f21f43dd6b67e019b"};
+firebase.initializeApp(FB_CONFIG);
+const auth=firebase.auth(),db=firebase.firestore();
+try{db.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch(e){}
 function start(){
-const KEY="visit-map-v1";
 let R=[];let storeOK=true;
-try{R=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){storeOK=false}
+let ME="";try{ME=localStorage.getItem("visit-map-me")||""}catch(e){}
+let TEAM=null,unsubs=[],lastR=new Map(),lastH=new Map();
+const clean=o=>{const c={};for(const k in o)if(k[0]!=="_"&&k!=="id"&&o[k]!==undefined)c[k]=o[k];return c};
+async function sync(col,arr,last){
+  if(!TEAM)return;const ref=db.collection("teams").doc(TEAM).collection(col);
+  const ops=[];const ids=new Set();
+  for(const o of arr){ids.add(o.id);const s=JSON.stringify(clean(o));if(last.get(o.id)!==s){ops.push(b=>b.set(ref.doc(o.id),clean(o)));last.set(o.id,s)}}
+  for(const id of [...last.keys()])if(!ids.has(id)){ops.push(b=>b.delete(ref.doc(id)));last.delete(id)}
+  for(let i=0;i<ops.length;i+=400){const b=db.batch();ops.slice(i,i+400).forEach(f=>f(b));b.commit().catch(e=>warn("저장 실패: "+e.message))}
+}
 const $=id=>document.getElementById(id);
 const warn=m=>{const w=$("warn");w.textContent=m;w.style.display="block"};
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){storeOK=false;warn("이 화면에서는 저장이 안 돼요. 앱을 닫으면 체크가 사라질 수 있어요.")}};
+const save=()=>sync("records",R,lastR);
 const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const toast=m=>{const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2200)};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -180,9 +220,9 @@ const dist=(a,b)=>{const R0=6371000,t=Math.PI/180,x=(b[1]-a[1])*t*Math.cos((a[0]
 const fmtD=m=>m<1000?Math.round(m)+"m":(m/1000).toFixed(1)+"km";
 const LL=(a,b)=>new kakao.maps.LatLng(a,b);
 if(!storeOK)warn("이 화면에서는 저장이 안 돼요. 앱을 닫으면 목록이 사라질 수 있어요.");
-const HKEY="visit-map-history";let H=[];try{H=JSON.parse(localStorage.getItem(HKEY)||"[]")}catch(e){}
-const saveH=()=>{try{localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){}};
-if(!H.length&&R.some(r=>r.done)){H=R.filter(r=>r.done&&r.doneAt).map(r=>({rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter}));saveH()}
+let H=[];
+const saveH=()=>sync("history",H,lastH);
+
 const dkey=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const dlabel=k=>{const[y,m,d]=k.split("-").map(Number);const w="일월화수목금토"[new Date(y,m-1,d).getDay()];return `${y}년 ${m}월 ${d}일 (${w})`};
 const md=t=>{const d=new Date(t);return (d.getMonth()+1)+"/"+d.getDate()+" "+hm(t)};
@@ -249,7 +289,7 @@ function card(r){
 <dt>계약종별</dt><dd>${esc(r.kind||"-")}</dd>
 <dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
 <dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
-</dl><div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button>`}</div></div>`}
+</dl><div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button>`}</div></div>`}
 const lot=j=>String(j||"").split(/\s+/).slice(0,2).join(" ");
 function openSheet(k){
   const g=groupOf(k);if(!g){closeSheet();return}sheetKey=k;
@@ -272,8 +312,8 @@ sh.addEventListener("touchend",()=>{if(y0==null)return;sh.style.transition="";sh
 kakao.maps.event.addListener(map,"click",e=>{if(placing){placeAt(e.latLng);return}closeSheet()});
 document.body.addEventListener("click",e=>{
   const d=e.target.closest("[data-done]"),u=e.target.closest("[data-undo]"),o=e.target.closest("[data-open]");
-  if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();save();H.push({rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter});saveH();refresh();toast("완료! "+(r.name||""));if(sheetKey){const g=groupOf(sheetKey);g&&g.rs.some(x=>!x.done)?openSheet(sheetKey):closeSheet()}}
-  if(u){const r=R.find(x=>x.id===u.dataset.undo);H=H.filter(h=>!(h.rid===r.id&&h.doneAt===r.doneAt));saveH();r.done=false;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
+  if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();r.doneBy=ME;save();H.push({id:uid(),by:ME,rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter});saveH();refresh();toast("완료! "+(r.name||""));if(sheetKey){const g=groupOf(sheetKey);g&&g.rs.some(x=>!x.done)?openSheet(sheetKey):closeSheet()}}
+  if(u){const r=R.find(x=>x.id===u.dataset.undo);H=H.filter(h=>!(h.rid===r.id&&h.doneAt===r.doneAt));saveH();r.done=false;r.doneBy=null;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
   if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setCenter(LL(r.lat,r.lng));map.setLevel(2);openSheet(r._g)}
 });
 
@@ -286,14 +326,15 @@ function renderList(){
 function renderDone(){
   const ds=R.filter(r=>r.done).sort((a,b)=>b.doneAt-a.doneAt);
   $("doneview").innerHTML=`<div style="text-align:center;padding:14px 0 18px"><div class="big">${ds.length}</div><div style="color:var(--mute)">전체 ${R.length}건 중 완료</div></div>`+
-  (ds.length?ds.map(r=>`<div class="li"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)} · ${md(r.doneAt)} 완료</span></div><button class="b-sub" data-undo="${r.id}" style="padding:0 12px">되돌리기</button></div>`).join(""):`<div class="empty">아직 완료한 곳이 없어요.</div>`);
+  (ds.length?ds.map(r=>`<div class="li"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)} · ${md(r.doneAt)}${r.doneBy?" · "+esc(r.doneBy):""} 완료</span></div><button class="b-sub" data-undo="${r.id}" style="padding:0 12px">되돌리기</button></div>`).join(""):`<div class="empty">아직 완료한 곳이 없어요.</div>`);
 }
 function renderResult(){
   const today=dkey(Date.now());const by={};for(const x of H){(by[dkey(x.doneAt)]??=[]).push(x)}
   const days=Object.keys(by).sort().reverse();const tN=(by[today]||[]).length;
   $("navToday").textContent=tN?`오늘 ${tN}`:"";
-  $("resultview").innerHTML=`<div class="stat"><div><b>${tN}</b><span>오늘 완료</span></div><div><b>${H.length}</b><span>지금까지 누적</span></div></div><h2 class="sec">날짜별 기록</h2>`+
-  (days.length?days.map(k=>{const xs=by[k].sort((a,b)=>a.doneAt-b.doneAt);return `<details class="day"${k===today?" open":""}><summary><span>${dlabel(k)}${k===today?" · 오늘":""}</span><em>${xs.length}건</em></summary>${xs.map(x=>`<div class="hrow"><b>${esc(x.name||"이름 없음")}</b>${x.biz?" · "+esc(x.biz):""}<small>${hm(x.doneAt)} · ${esc(x.jibun||x.road||"")}${x.meter?" · 계기 "+esc(x.meter):""}</small></div>`).join("")}</details>`}).join(""):`<div class="empty">아직 기록이 없어요.<br>완료 처리하면 날짜별로 쌓여요.</div>`);
+  const per=xs=>{const m={};xs.forEach(x=>{const k=x.by||"이름 없음";m[k]=(m[k]||0)+1});return Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span>${esc(k)} ${v}건</span>`).join("")};
+  $("resultview").innerHTML=`<div class="stat"><div><b>${tN}</b><span>오늘 완료</span></div><div><b>${H.length}</b><span>지금까지 누적</span></div></div>${tN?`<div class="who" style="padding:0 0 14px">오늘: ${per(by[today])}</div>`:""}<h2 class="sec">날짜별 기록</h2>`+
+  (days.length?days.map(k=>{const xs=by[k].sort((a,b)=>a.doneAt-b.doneAt);return `<details class="day"${k===today?" open":""}><summary><span>${dlabel(k)}${k===today?" · 오늘":""}</span><em>${xs.length}건</em></summary><div class="who">${per(xs)}</div>${xs.map(x=>`<div class="hrow"><b>${esc(x.name||"이름 없음")}</b>${x.biz?" · "+esc(x.biz):""}<small>${hm(x.doneAt)}${x.by?" · "+esc(x.by):""} · ${esc(x.jibun||x.road||"")}${x.meter?" · 계기 "+esc(x.meter):""}</small></div>`).join("")}</details>`}).join(""):`<div class="empty">아직 기록이 없어요.<br>완료 처리하면 날짜별로 쌓여요.</div>`);
 }
 function refresh(){
   const n=R.length,dn=R.filter(r=>r.done).length;
@@ -351,8 +392,34 @@ $("clrHist").onclick=async()=>{if(!H.length){toast("지울 기록이 없어요")
   if(!await ask("정말 지웁니까?","지운 기록은 복구할 수 없어요. 그래도 지울까요?","완전히 지우기"))return;
   H=[];saveH();refresh();toast("결과 기록을 지웠어요")};
 
-refresh();
-if(R.length)fitAll();else{show("addview");toast("먼저 목록을 넣어 주세요")}
+/* 로그인 */
+const toEmail=id=>id.trim().toLowerCase().replace(/[^a-z0-9._-]/g,"")+"@visit-map.team";
+const lerr=m=>$("l_err").textContent=m;
+const ERR={"auth/invalid-credential":"아이디나 비밀번호가 틀렸어요.","auth/wrong-password":"비밀번호가 틀렸어요.","auth/user-not-found":"없는 팀 아이디예요.","auth/email-already-in-use":"이미 있는 팀 아이디예요. 로그인을 눌러 주세요.","auth/weak-password":"비밀번호는 6자 이상이어야 해요.","auth/network-request-failed":"인터넷 연결을 확인해 주세요.","auth/too-many-requests":"잠시 후 다시 시도해 주세요."};
+function readLogin(){const id=$("l_id").value.trim(),pw=$("l_pw").value,me=$("l_me").value.trim();
+  if(!/^[A-Za-z0-9._-]{2,}$/.test(id)){lerr("팀 아이디는 영문과 숫자로 2자 이상 적어 주세요.");return null}
+  if(pw.length<6){lerr("비밀번호는 6자 이상이어야 해요.");return null}
+  if(!me){lerr("내 이름을 적어 주세요.");return null}
+  ME=me;try{localStorage.setItem("visit-map-me",me)}catch(e){}return{id,pw}}
+$("l_me").value=ME;
+$("l_in").onclick=async()=>{const v=readLogin();if(!v)return;lerr("로그인 중…");try{await auth.signInWithEmailAndPassword(toEmail(v.id),v.pw)}catch(e){lerr(ERR[e.code]||e.message)}};
+$("l_new").onclick=async()=>{const v=readLogin();if(!v)return;
+  if(!await ask("새 팀 만들기",`'${v.id}' 팀을 새로 만들까요? 같은 팀원에게 이 아이디와 비밀번호를 알려 주세요.`,"만들기"))return;
+  lerr("만드는 중…");try{await auth.createUserWithEmailAndPassword(toEmail(v.id),v.pw)}catch(e){lerr(ERR[e.code]||e.message)}};
+$("logout").onclick=async()=>{if(await ask("로그아웃","로그아웃할까요? 다시 들어오려면 팀 아이디와 비밀번호가 필요해요.","로그아웃"))auth.signOut()};
+$("chName").onclick=()=>{$("login").classList.add("on");lerr("이름을 바꾼 뒤 로그인을 다시 눌러 주세요.");auth.signOut()};
+let first=true;
+auth.onAuthStateChanged(u=>{
+  unsubs.forEach(f=>f());unsubs=[];R=[];H=[];lastR=new Map();lastH=new Map();
+  if(!u||!ME){TEAM=null;$("login").classList.add("on");refresh();return}
+  TEAM=u.uid;$("login").classList.remove("on");lerr("");$("l_pw").value="";
+  const tid=(u.email||"").split("@")[0];
+  $("acctInfo").textContent=`팀: ${tid} · 내 이름: ${ME}`;
+  const base=db.collection("teams").doc(TEAM);first=true;
+  unsubs.push(base.collection("records").onSnapshot(s=>{R=s.docs.map(d=>({id:d.id,...d.data()}));lastR=new Map(R.map(r=>[r.id,JSON.stringify(clean(r))]));refresh();
+    if(first){first=false;if(R.length)fitAll();else{show("addview");toast("먼저 목록을 넣어 주세요")}}},e=>warn("목록을 불러오지 못했어요: "+e.message)));
+  unsubs.push(base.collection("history").onSnapshot(s=>{H=s.docs.map(d=>({id:d.id,...d.data()}));lastH=new Map(H.map(x=>[x.id,JSON.stringify(clean(x))]));renderResult()},e=>{}));
+});
 }
 </script>
 </body>
