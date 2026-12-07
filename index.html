@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b5d63">
 <title>방문 지도</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--teal:#0b5d63;--pink:#ff3d7f;--ink:#16181c;--mute:#5d636b;--line:#e3e5e8;--bg:#fff;--card:#f5f6f7;--ok:#1f8a4c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -26,7 +29,7 @@ main{position:relative;overflow:hidden}
 #map{position:absolute;inset:0}
 #mapview{padding:0}
 /* 하단 탭 */
-nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:#fff;padding-bottom:env(safe-area-inset-bottom)}
+nav{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:#fff;padding-bottom:env(safe-area-inset-bottom)}
 nav button{background:none;color:var(--mute);border-radius:0;min-height:56px;font-size:14px;font-weight:600}
 nav button.on{color:var(--teal);box-shadow:inset 0 3px 0 var(--teal)}
 nav button small{display:block;font-size:12px;font-weight:400}
@@ -71,6 +74,25 @@ label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .help{font-size:14px;color:var(--mute);margin:6px 0}
 .danger{background:#fff;border:1px solid #d33;color:#d33;font-weight:600;width:100%;margin-top:8px}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.stat div{background:var(--card);border-radius:14px;padding:14px;text-align:center}
+.stat b{display:block;font-size:38px;line-height:1.1;color:var(--pink)}
+.stat div:last-child b{color:#142e6e}
+.stat span{color:var(--mute);font-size:14px}
+details.day{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:#fff}
+details.day summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:14px;cursor:pointer;font-weight:700}
+details.day summary::-webkit-details-marker{display:none}
+details.day summary em{font-style:normal;background:var(--pink);color:#fff;border-radius:20px;padding:3px 12px;font-size:15px}
+details.day[open] summary{border-bottom:1px solid var(--line)}
+.hrow{padding:10px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.hrow:last-child{border-bottom:0}
+.hrow small{color:var(--mute);display:block}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:3000;display:none;align-items:center;justify-content:center;padding:20px}
+#modal.on{display:flex}
+#modal .box{background:#fff;border-radius:16px;padding:20px;max-width:360px;width:100%}
+#modal h3{margin:0 0 8px;font-size:19px}
+#modal p{margin:0 0 16px;color:var(--mute)}
+.b-danger{background:#d33;color:#fff;font-weight:700}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;z-index:2000;font-size:15px;display:none;max-width:90vw;text-align:center}
 </style>
 </head>
@@ -91,6 +113,7 @@ label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
     </section>
     <section class="view" id="listview"><h2 class="sec">남은 방문지 <small id="sortNote" style="font-weight:400;color:var(--mute);font-size:14px"></small></h2><div id="list"></div></section>
     <section class="view" id="doneview"></section>
+    <section class="view" id="resultview"></section>
     <section class="view" id="addview">
       <fieldset>
         <legend>목록 가져오기</legend>
@@ -112,8 +135,14 @@ label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
       </fieldset>
       <fieldset>
         <legend>정리</legend>
+        <p class="help">완료한 건을 지워도 '결과' 기록은 그대로 남아요.</p>
         <button class="danger" id="clrDone">완료한 건 모두 지우기</button>
         <button class="danger" id="clrAll">전체 목록 지우기 (새로 시작)</button>
+      </fieldset>
+      <fieldset>
+        <legend>결과 기록</legend>
+        <p class="help">날짜별 완료 기록이에요. 여기서만 지울 수 있고, 지우면 복구할 수 없어요.</p>
+        <button class="danger" id="clrHist">결과 기록 전체 지우기</button>
       </fieldset>
     </section>
   </main>
@@ -121,11 +150,13 @@ label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
     <button class="on" data-v="mapview">지도<small id="navLeft"></small></button>
     <button data-v="listview">목록</button>
     <button data-v="doneview">완료<small id="navDone"></small></button>
+    <button data-v="resultview">결과<small id="navToday"></small></button>
     <button data-v="addview">추가</button>
   </nav>
 </div>
 <div id="sheet"><div class="grab"></div><div id="sheetHead"><h2 id="sheetTitle"></h2><button class="x" id="sheetX" aria-label="닫기">✕</button></div><div id="sheetBody"></div></div>
 <div id="toast"></div>
+<div id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div class="acts"><button class="b-sub" id="mNo">취소</button><button class="b-danger" id="mYes"></button></div></div></div>
 
 <script>
 const KAKAO_KEY="38427257e7493e5787a092b0fdcd4ca7";
@@ -149,6 +180,14 @@ const dist=(a,b)=>{const R0=6371000,t=Math.PI/180,x=(b[1]-a[1])*t*Math.cos((a[0]
 const fmtD=m=>m<1000?Math.round(m)+"m":(m/1000).toFixed(1)+"km";
 const LL=(a,b)=>new kakao.maps.LatLng(a,b);
 if(!storeOK)warn("이 화면에서는 저장이 안 돼요. 앱을 닫으면 목록이 사라질 수 있어요.");
+const HKEY="visit-map-history";let H=[];try{H=JSON.parse(localStorage.getItem(HKEY)||"[]")}catch(e){}
+const saveH=()=>{try{localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){}};
+if(!H.length&&R.some(r=>r.done)){H=R.filter(r=>r.done&&r.doneAt).map(r=>({rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter}));saveH()}
+const dkey=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const dlabel=k=>{const[y,m,d]=k.split("-").map(Number);const w="일월화수목금토"[new Date(y,m-1,d).getDay()];return `${y}년 ${m}월 ${d}일 (${w})`};
+const md=t=>{const d=new Date(t);return (d.getMonth()+1)+"/"+d.getDate()+" "+hm(t)};
+function ask(title,text,yes){return new Promise(res=>{$("mTitle").textContent=title;$("mText").textContent=text;$("mYes").textContent=yes;$("modal").classList.add("on");
+  const done=v=>{$("modal").classList.remove("on");$("mYes").onclick=$("mNo").onclick=null;res(v)};$("mYes").onclick=()=>done(true);$("mNo").onclick=()=>done(false)})}
 
 /* 지도 */
 const map=new kakao.maps.Map($("map"),{center:LL(36.7835,127.004),level:4});
@@ -210,7 +249,7 @@ function card(r){
 <dt>계약종별</dt><dd>${esc(r.kind||"-")}</dd>
 <dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
 <dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
-</dl><div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${hm(r.doneAt)} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button>`}</div></div>`}
+</dl><div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button>`}</div></div>`}
 const lot=j=>String(j||"").split(/\s+/).slice(0,2).join(" ");
 function openSheet(k){
   const g=groupOf(k);if(!g){closeSheet();return}sheetKey=k;
@@ -233,8 +272,8 @@ sh.addEventListener("touchend",()=>{if(y0==null)return;sh.style.transition="";sh
 kakao.maps.event.addListener(map,"click",e=>{if(placing){placeAt(e.latLng);return}closeSheet()});
 document.body.addEventListener("click",e=>{
   const d=e.target.closest("[data-done]"),u=e.target.closest("[data-undo]"),o=e.target.closest("[data-open]");
-  if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();save();refresh();toast("완료! "+(r.name||""));if(sheetKey){const g=groupOf(sheetKey);g&&g.rs.some(x=>!x.done)?openSheet(sheetKey):closeSheet()}}
-  if(u){const r=R.find(x=>x.id===u.dataset.undo);r.done=false;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
+  if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();save();H.push({rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter});saveH();refresh();toast("완료! "+(r.name||""));if(sheetKey){const g=groupOf(sheetKey);g&&g.rs.some(x=>!x.done)?openSheet(sheetKey):closeSheet()}}
+  if(u){const r=R.find(x=>x.id===u.dataset.undo);H=H.filter(h=>!(h.rid===r.id&&h.doneAt===r.doneAt));saveH();r.done=false;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
   if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setCenter(LL(r.lat,r.lng));map.setLevel(2);openSheet(r._g)}
 });
 
@@ -247,13 +286,20 @@ function renderList(){
 function renderDone(){
   const ds=R.filter(r=>r.done).sort((a,b)=>b.doneAt-a.doneAt);
   $("doneview").innerHTML=`<div style="text-align:center;padding:14px 0 18px"><div class="big">${ds.length}</div><div style="color:var(--mute)">전체 ${R.length}건 중 완료</div></div>`+
-  (ds.length?ds.map(r=>`<div class="li"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)} · ${hm(r.doneAt)} 완료</span></div><button class="b-sub" data-undo="${r.id}" style="padding:0 12px">되돌리기</button></div>`).join(""):`<div class="empty">아직 완료한 곳이 없어요.</div>`);
+  (ds.length?ds.map(r=>`<div class="li"><div class="t"><b>${esc(r.name||"이름 없음")} ${r.biz?`<span>· ${esc(r.biz)}</span>`:""}</b><span>${esc(r.jibun||r.road)} · ${md(r.doneAt)} 완료</span></div><button class="b-sub" data-undo="${r.id}" style="padding:0 12px">되돌리기</button></div>`).join(""):`<div class="empty">아직 완료한 곳이 없어요.</div>`);
+}
+function renderResult(){
+  const today=dkey(Date.now());const by={};for(const x of H){(by[dkey(x.doneAt)]??=[]).push(x)}
+  const days=Object.keys(by).sort().reverse();const tN=(by[today]||[]).length;
+  $("navToday").textContent=tN?`오늘 ${tN}`:"";
+  $("resultview").innerHTML=`<div class="stat"><div><b>${tN}</b><span>오늘 완료</span></div><div><b>${H.length}</b><span>지금까지 누적</span></div></div><h2 class="sec">날짜별 기록</h2>`+
+  (days.length?days.map(k=>{const xs=by[k].sort((a,b)=>a.doneAt-b.doneAt);return `<details class="day"${k===today?" open":""}><summary><span>${dlabel(k)}${k===today?" · 오늘":""}</span><em>${xs.length}건</em></summary>${xs.map(x=>`<div class="hrow"><b>${esc(x.name||"이름 없음")}</b>${x.biz?" · "+esc(x.biz):""}<small>${hm(x.doneAt)} · ${esc(x.jibun||x.road||"")}${x.meter?" · 계기 "+esc(x.meter):""}</small></div>`).join("")}</details>`}).join(""):`<div class="empty">아직 기록이 없어요.<br>완료 처리하면 날짜별로 쌓여요.</div>`);
 }
 function refresh(){
   const n=R.length,dn=R.filter(r=>r.done).length;
   $("doneN").textContent=dn;$("allN").textContent=n;$("bar").firstElementChild.style.width=n?dn/n*100+"%":"0";
   $("navLeft").textContent=n?`${n-dn} 남음`:"";$("navDone").textContent=dn?`${dn}건`:"";
-  buildGroups();drawPins();renderList();renderDone();
+  buildGroups();drawPins();renderList();renderDone();renderResult();
 }
 function show(v){document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id===v));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));if(v==="mapview")setTimeout(()=>map.relayout(),50);else closeSheet()}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
@@ -298,8 +344,12 @@ $("addTap").onclick=()=>{const r=formRec();if(!r)return;R.push(r);save();refresh
 function startPlace(id){placing=id;const r=R.find(x=>x.id===id);show("mapview");const h=$("placeHint");h.textContent=`'${r.jibun||r.road}' 위치를 지도에서 눌러 주세요`;h.style.display="block"}
 function placeAt(ll){const r=R.find(x=>x.id===placing);placing=null;$("placeHint").style.display="none";if(!r)return;r.lat=ll.getLat();r.lng=ll.getLng();save();refresh();toast("위치를 지정했어요")}
 
-$("clrDone").onclick=()=>{const n=R.filter(r=>r.done).length;if(!n){toast("완료한 건이 없어요");return}if(confirm(`완료한 ${n}건을 목록에서 지울까요?`)){R=R.filter(r=>!r.done);save();refresh()}};
-$("clrAll").onclick=()=>{if(!R.length)return;if(confirm(`전체 ${R.length}건을 모두 지우고 새로 시작할까요? 되돌릴 수 없어요.`)){R=[];save();refresh()}};
+$("clrDone").onclick=async()=>{const n=R.filter(r=>r.done).length;if(!n){toast("완료한 건이 없어요");return}if(await ask("완료한 건 지우기",`완료한 ${n}건을 지도와 목록에서 지울까요? 결과 기록은 남아요.`,"지우기")){R=R.filter(r=>!r.done);save();refresh();toast("지웠어요")}};
+$("clrAll").onclick=async()=>{if(!R.length){toast("목록이 비어 있어요");return}if(await ask("전체 목록 지우기",`방문 목록 ${R.length}건을 모두 지울까요? 결과 기록은 남아요.`,"지우기")){R=[];save();refresh();toast("목록을 비웠어요")}};
+$("clrHist").onclick=async()=>{if(!H.length){toast("지울 기록이 없어요");return}
+  if(!await ask("결과 기록 지우기",`날짜별 완료 기록 ${H.length}건을 모두 지울까요?`,"지우기"))return;
+  if(!await ask("정말 지웁니까?","지운 기록은 복구할 수 없어요. 그래도 지울까요?","완전히 지우기"))return;
+  H=[];saveH();refresh();toast("결과 기록을 지웠어요")};
 
 refresh();
 if(R.length)fitAll();else{show("addview");toast("먼저 목록을 넣어 주세요")}
