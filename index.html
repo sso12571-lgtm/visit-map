@@ -67,6 +67,10 @@ dd a{color:var(--teal);font-weight:700}
 .card.fail{border-color:#9ca3af;background:#f3f4f6}
 .failbox{margin-top:8px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 10px;font-size:14px;color:#7c2d12;white-space:pre-wrap}
 .pin.gray{background:#6b7280}
+.pin.yel{background:#facc15;border-color:#fff}.pin.yel span{color:#1f2937;font-size:12px}
+.b-look{background:#fef9c3;border:2px solid #eab308;color:#854d0e;font-weight:700;flex:0 0 auto!important;padding:0 16px}
+.polebox{margin-top:8px;background:#fefce8;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font-size:14px;color:#713f12;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.polebox button{min-height:34px;padding:0 10px;background:#fff;border:1px solid #eab308;border-radius:8px;font-size:13px}
 .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:1px}
 .tag.f{background:#6b7280;color:#fff}.tag.d{background:var(--pink);color:#fff}
 .stat.four{grid-template-columns:1fr 1fr}
@@ -209,6 +213,35 @@ details.day[open] summary{border-bottom:1px solid var(--line)}
 
 <script>
 
+/* 전산화번호 → 위치 (한전 전산화번호 격자 규칙, TM→경위도 변환) */
+function poleLocate(code,near){
+  code=String(code||"").trim().toUpperCase();
+  if(!/^\d{4}[1-4A-HPQRSWXYZ]\d{3}$/.test(code))return null;
+  const n1=+code.substr(0,2),n2=+code.substr(2,2),c=code[4],n6=+code[5],n7=+code[6];
+  const L={A:[0,1500],B:[500,1500],C:[0,1000],D:[500,1000],E:[1000,1500],F:[1500,1500],G:[1000,1000],H:[1500,1000],P:[0,500],Q:[500,500],R:[0,0],S:[500,0],W:[1000,500],X:[1500,500],Y:[1000,0],Z:[1500,0],"1":[0,1000],"2":[1000,1000],"3":[0,0],"4":[1000,0]};
+  const big=/\d/.test(c),step=big?100:50,[x2,y2]=L[c];
+  const x=n1*2000+x2+n6*step,y=n2*2000+y2+n7*step;
+  const dY=big?0.000901159922896966:0.000450459,dX=big?0.001124710483992430:0.00056657;
+  const aa=6378137,ab=1/298.257222101,ac=aa*(1-ab),ae=600000,af=200000,ai=38/180*Math.PI;
+  const ak=(aa*aa-ac*ac)/(aa*aa),al=(aa*aa-ac*ac)/(ac*ac);
+  const am=aa*((1-ak/4-3*ak*ak/64-5*ak**3/256)*ai-(3*ak/8+3*ak*ak/32+45*ak**3/1024)*Math.sin(2*ai)+(15*ak*ak/256+45*ak**3/1024)*Math.sin(4*ai)-(35*ak**3/3072)*Math.sin(6*ai));
+  const an=(1-Math.sqrt(1-ak))/(1+Math.sqrt(1-ak));
+  function tm2geo(N,E,lon0){const ao=am+(N-ae),ap=ao/(aa*(1-ak/4-3*ak*ak/64-5*ak**3/256));
+    const aq=ap+(3*an/2-27*an**3/32)*Math.sin(2*ap)+(21*an*an/16-55*an**4/32)*Math.sin(4*ap)+(151*an**3/96)*Math.sin(6*ap)+(1097*an**4/512)*Math.sin(8*ap);
+    const ar=aa*(1-ak)/Math.pow(1-ak*Math.sin(aq)**2,1.5),as=al*Math.cos(aq)**2,at=Math.tan(aq)**2,au=aa/Math.sqrt(1-ak*Math.sin(aq)**2),av=(E-af)/au;
+    const lat=(aq-(au*Math.tan(aq)/ar)*(av**2/2-av**4/24*(5+3*at+10*as-4*as*as-9*al)+av**6/720*(61+90*at+298*as+45*at*at-252*al-3*as*as)))*180/Math.PI;
+    const lon=lon0+((1/Math.cos(aq))*(av-(av**3/6)*(1+2*at+as)+(av**5/120)*(5-2*as+28*at-3*as*as+8*al+24*at*at)))*180/Math.PI;return[lat,lon]}
+  const cands=[];
+  for(const [oN,oE,lon0,ok] of [[499310,199070,127,lo=>lo<128],[499315,199060,129,lo=>lo>128]])
+    for(const dy of [0,-200000,-400000])for(const dx of [-200000,0,200000]){
+      const g=tm2geo(oN+y+dy,oE+x+dx,lon0);if(ok(g[1])&&g[0]>33&&g[0]<38.7&&g[1]>124.5&&g[1]<131)cands.push([g[0]+dY/2,g[1]+dX/2])}
+  if(!cands.length)return null;
+  const ref=near||[36.5,127.5];
+  const d=p=>Math.hypot(p[0]-ref[0],(p[1]-ref[1])*Math.cos(ref[0]*Math.PI/180));
+  cands.sort((a,b)=>d(a)-d(b));
+  return{lat:cands[0][0],lng:cands[0][1],size:step,cands};
+}
+
 const VWORLD_KEY="B529C1F6-762A-450C-A403-F9ED7630A671";
 /* 브이월드 + MapLibre (두 손가락 회전·확대·이동) — 카카오 지도 방식의 이름으로 감싼 어댑터 */
 const MK=(()=>{
@@ -317,6 +350,13 @@ function drawPins(){
     const o=new MK.CustomOverlay({position:LL(g.lat,g.lng),content:el,yAnchor:1.25,clickable:true,zIndex:3});
     o.setMap(map);pins.push(o);
   }
+  const seen=new Map();
+  for(const r of R){if(r.done||r.plat==null)continue;const k=r.plat.toFixed(5)+","+r.plng.toFixed(5);if(!seen.has(k))seen.set(k,[]);seen.get(k).push(r)}
+  for(const [k,rs] of seen){
+    const el=document.createElement("div");el.className="pin yel";el.innerHTML=`<span>${rs.length>1?rs.length:"전"}</span>`;
+    el.addEventListener("click",e=>{e.stopPropagation();openSheet(rs[0]._g,rs.map(x=>x.id))});
+    const o=new MK.CustomOverlay({position:LL(rs[0].plat,rs[0].plng),content:el,yAnchor:1.25,zIndex:4});o.setMap(map);pins.push(o);
+  }
 }
 function fitAll(){const b=new MK.LatLngBounds();let n=0;
   for(const r of R)if(!r.done&&r.lat!=null){b.extend(LL(r.lat,r.lng));n++}
@@ -349,10 +389,13 @@ function card(r){
 <dt>계약종별</dt><dd>${esc(r.kind||"-")}</dd>
 <dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
 <dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
-</dl>${r.fail?`<div class="failbox">불가 (${md(r.failAt)}${r.failBy?" "+esc(r.failBy):""}): ${esc(r.failMemo||"메모 없음")}</div>`:""}<div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button><button class="b-fail" data-fail="${r.id}">불가</button>`}</div></div>`}
+</dl>${r.plat!=null?`<div class="polebox"><span>전산화번호 위치 (±${r.psize/2||25}m)${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[r.plat,r.plng])):""}</span><span><button data-pgo="${r.id}">보기</button> <button data-pdel="${r.id}">지우기</button></span></div>`:""}${r.fail?`<div class="failbox">불가 (${md(r.failAt)}${r.failBy?" "+esc(r.failBy):""}): ${esc(r.failMemo||"메모 없음")}</div>`:""}<div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button><button class="b-fail" data-fail="${r.id}">불가</button>${r.pole?`<button class="b-look" data-look="${r.id}">조회</button>`:""}`}</div></div>`}
 const lot=j=>String(j||"").split(/\s+/).slice(0,2).join(" ");
-function openSheet(k){
-  const g=groupOf(k);if(!g){closeSheet();return}sheetKey=k;
+let sheetIds=null;
+function openSheet(k,ids){
+  if(ids!==undefined)sheetIds=ids;else if(k!==sheetKey)sheetIds=null;
+  const g=sheetIds?{id:k,lat:(R.find(x=>x.id===sheetIds[0])||{}).plat,lng:(R.find(x=>x.id===sheetIds[0])||{}).plng,rs:R.filter(x=>sheetIds.includes(x.id))}:groupOf(k);
+  if(!g||!g.rs.length){closeSheet();return}sheetKey=k;
   const rs=[...g.rs].sort((a,b)=>a.done-b.done||String(a.jibun).localeCompare(String(b.jibun)));
   const left=rs.filter(r=>!r.done).length;const f=rs[0];
   const lots=[...new Set(rs.map(r=>lot(r.jibun)||r.road))];
@@ -362,7 +405,7 @@ function openSheet(k){
   $("sheetBody").innerHTML=nav+rs.map(card).join("");
   $("sheet").classList.add("on");
 }
-function closeSheet(){$("sheet").classList.remove("on");sheetKey=null}
+function closeSheet(){$("sheet").classList.remove("on");sheetKey=null;sheetIds=null}
 $("sheetX").onclick=closeSheet;
 /* 창을 아래로 쓸어내리면 닫기 (지도 확대 상태는 그대로) */
 {const sh=$("sheet");let y0=null,dy=0;
@@ -375,6 +418,13 @@ document.body.addEventListener("click",e=>{
   if(d){const r=R.find(x=>x.id===d.dataset.done);r.done=true;r.doneAt=Date.now();r.doneBy=ME;save();H.push({id:uid(),type:"done",by:ME,rid:r.id,doneAt:r.doneAt,jibun:r.jibun,road:r.road,name:r.name,biz:r.biz,meter:r.meter});saveH();refresh();toast("완료! "+(r.name||""));if(sheetKey){const g=groupOf(sheetKey);g&&g.rs.some(x=>!x.done)?openSheet(sheetKey):closeSheet()}}
   if(u){const r=R.find(x=>x.id===u.dataset.undo);H=H.filter(h=>!(h.rid===r.id&&h.doneAt===r.doneAt&&h.type!=="fail"));saveH();r.done=false;r.doneBy=null;r.doneAt=null;save();refresh();toast("되돌렸어요");if(sheetKey)openSheet(sheetKey)}
   const fb=e.target.closest("[data-fail]");if(fb)openFail(fb.dataset.fail);
+  const lk=e.target.closest("[data-look]"),pg=e.target.closest("[data-pgo]"),pd=e.target.closest("[data-pdel]");
+  if(lk){const r=R.find(x=>x.id===lk.dataset.look);const res=poleLocate(r.pole,r.lat!=null?[r.lat,r.lng]:myPos);
+    if(!res){toast("이 전산화번호는 위치를 계산할 수 없어요 ("+r.pole+")");return}
+    r.plat=res.lat;r.plng=res.lng;r.psize=res.size;save();refresh();map.setCenter(LL(res.lat,res.lng));map.setLevel(2);openSheet(sheetKey);
+    toast(`노란 핀으로 표시했어요${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[res.lat,res.lng])):""}`)}
+  if(pg){const r=R.find(x=>x.id===pg.dataset.pgo);map.setCenter(LL(r.plat,r.plng));map.setLevel(2)}
+  if(pd){const r=R.find(x=>x.id===pd.dataset.pdel);r.plat=null;r.plng=null;r.psize=null;save();refresh();openSheet(sheetKey);toast("조회 핀을 지웠어요")}
   if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setCenter(LL(r.lat,r.lng));map.setLevel(2);openSheet(r._g)}
 });
 
