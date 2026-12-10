@@ -164,7 +164,7 @@ details.day[open] summary{border-bottom:1px solid var(--line)}
         <div class="grid2"><div><label>고객명</label><input id="f_name"></div><div><label>상호</label><input id="f_biz"></div></div>
         <div class="grid2"><div><label>휴대폰 (뒤 8자리)</label><input id="f_phone" inputmode="tel" placeholder="1234-5678"></div><div><label>계약종별</label><input id="f_kind" placeholder="100 주택용"></div></div>
         <div class="grid2"><div><label>계기번호</label><input id="f_meter" inputmode="numeric"></div><div><label>인입주번호</label><input id="f_pole"></div></div>
-        <label>선로</label><input id="f_line" placeholder="시내 L11">
+        <div class="grid2"><div><label>선로</label><input id="f_line" placeholder="시내 L11"></div><div><label>계약전력 (kW)</label><input id="f_power" inputmode="numeric" placeholder="3"></div></div>
         <label>지역 (주소 찾기에 사용)</label><input id="f_city" value="충청남도 아산시">
         <div class="acts"><button class="b-ok" id="addSearch">주소로 위치 찾기</button><button class="b-sub" id="addTap">지도에서 직접 찍기</button></div>
         <p class="help">주소로 못 찾으면 '지도에서 직접 찍기'로 위치를 눌러 주세요.</p>
@@ -264,7 +264,9 @@ const MK=(()=>{
     setLevel(l){this.m.setZoom(20-l)},getLevel(){return 20-this.m.getZoom()},
     panTo(ll){this.m.panTo([ll.lng,ll.lat])},
     setBounds(b){if(b.n)this.ready.then(()=>this.m.fitBounds([[b.w,b.s],[b.e,b.nn]],{padding:60,maxZoom:18,bearing:this.m.getBearing(),duration:0}))},
-    relayout(){this.m.resize()}
+    relayout(){this.m.resize()},
+    setLinks(lines){this.ready.then(()=>{const fc={type:"FeatureCollection",features:lines.map(l=>({type:"Feature",geometry:{type:"LineString",coordinates:l}}))};
+      const s=this.m.getSource("links");if(s)s.setData(fc);else{this.m.addSource("links",{type:"geojson",data:fc});this.m.addLayer({id:"links",type:"line",source:"links",paint:{"line-color":"#ef4444","line-width":3,"line-opacity":.9}})}})}
   };
   function CustomOverlay(o){const w=document.createElement("div");w.className="mk";w.appendChild(o.content);
     this.k=new maplibregl.Marker({element:w,anchor:o.yAnchor?"bottom":"center",offset:o.yAnchor?[0,-4]:[0,0]}).setLngLat([o.position.lng,o.position.lat]);}
@@ -351,6 +353,7 @@ function drawPins(){
     o.setMap(map);pins.push(o);
   }
   const seen=new Map();
+  map.setLinks(R.filter(r=>!r.done&&r.plat!=null&&r.lat!=null).map(r=>[[r.lng,r.lat],[r.plng,r.plat]]));
   for(const r of R){if(r.done||r.plat==null)continue;const k=r.plat.toFixed(5)+","+r.plng.toFixed(5);if(!seen.has(k))seen.set(k,[]);seen.get(k).push(r)}
   for(const [k,rs] of seen){
     const el=document.createElement("div");el.className="pin yel";el.innerHTML=`<span>${rs.length>1?rs.length:"전"}</span>`;
@@ -387,6 +390,7 @@ function card(r){
 <dt>주소</dt><dd>${esc(r.road||"")}${r.road&&r.jibun?"<br>":""}${esc(r.jibun||"")}</dd>
 <dt>휴대폰</dt><dd>${ph?`<a href="tel:${ph.replace(/-/g,"")}">${esc(ph)}</a>`:"-"}</dd>
 <dt>계약종별</dt><dd>${esc(r.kind||"-")}</dd>
+<dt>계약전력</dt><dd>${r.power?esc(r.power)+" kW":"-"}</dd>
 <dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
 <dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
 </dl>${r.plat!=null?`<div class="polebox"><span>전산화번호 위치 (±${r.psize/2||25}m)${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[r.plat,r.plng])):""}</span><span><button data-pgo="${r.id}">보기</button> <button data-pdel="${r.id}">지우기</button></span></div>`:""}${r.fail?`<div class="failbox">불가 (${md(r.failAt)}${r.failBy?" "+esc(r.failBy):""}): ${esc(r.failMemo||"메모 없음")}</div>`:""}<div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button><button class="b-fail" data-fail="${r.id}">불가</button>${r.pole?`<button class="b-look" data-look="${r.id}">조회</button>`:""}`}</div></div>`}
@@ -423,8 +427,8 @@ document.body.addEventListener("click",e=>{
     if(!res){toast("이 전산화번호는 위치를 계산할 수 없어요 ("+r.pole+")");return}
     r.plat=res.lat;r.plng=res.lng;r.psize=res.size;save();refresh();map.setCenter(LL(res.lat,res.lng));map.setLevel(2);openSheet(sheetKey);
     toast(`노란 핀으로 표시했어요${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[res.lat,res.lng])):""}`)}
-  if(pg){const r=R.find(x=>x.id===pg.dataset.pgo);map.setCenter(LL(r.plat,r.plng));map.setLevel(2)}
-  if(pd){const r=R.find(x=>x.id===pd.dataset.pdel);r.plat=null;r.plng=null;r.psize=null;save();refresh();openSheet(sheetKey);toast("조회 핀을 지웠어요")}
+  if(pg){const r=R.find(x=>x.id===pg.dataset.pgo);closeSheet();map.setCenter(LL(r.plat,r.plng));map.setLevel(2)}
+  if(pd){const r=R.find(x=>x.id===pd.dataset.pdel);r.plat=null;r.plng=null;r.psize=null;save();refresh();closeSheet();toast("조회 핀을 지웠어요")}
   if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setCenter(LL(r.lat,r.lng));map.setLevel(2);openSheet(r._g)}
 });
 
@@ -457,7 +461,7 @@ $("cam").onchange=async()=>{const f=$("cam").files[0];const r=R.find(x=>x.id===f
     const d=new Date(r.failAt||Date.now()),p2=n=>String(n).padStart(2,"0");
     const dt=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
     const ph=phone(r.phone);
-    const info=[`날짜: ${dt}`,`주소: ${[r.road,r.jibun].filter(Boolean).join(" / ")}`,`고객: ${r.name||"-"}${r.biz?" ("+r.biz+")":""}`,`연락처: ${ph||"-"}`,`계기번호: ${r.meter||"-"}`,`인입주번호: ${r.pole||"-"}${r.line?" · "+r.line:""}`,`불가 메모: ${r.failMemo||"-"}`];
+    const info=[`날짜: ${dt}`,`주소: ${[r.road,r.jibun].filter(Boolean).join(" / ")}`,`고객: ${r.name||"-"}${r.biz?" ("+r.biz+")":""}`,`연락처: ${ph||"-"}`,`계약종별: ${r.kind||"-"}${r.power?" · 계약전력 "+r.power+"kW":""}`,`계기번호: ${r.meter||"-"}`,`인입주번호: ${r.pole||"-"}${r.line?" · "+r.line:""}`,`불가 메모: ${r.failMemo||"-"}`];
     const lines=info.flatMap(wrap);const BH=pad*2+lines.length*lh;
     c.width=W;c.height=IH+BH;x.drawImage(img,0,0,W,IH);
     x.fillStyle="#111";x.fillRect(0,IH,W,BH);x.font=`600 ${fs}px sans-serif`;x.textBaseline="top";
@@ -499,20 +503,25 @@ function show(v){document.querySelectorAll(".view").forEach(s=>s.classList.toggl
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
 
 /* 가져오기: 같은 주소+이름이면 기존 건에 정보를 채움 */
-const FIELDS=["road","biz","phone","kind","meter","pole","line"];
+const FIELDS=["road","biz","phone","kind","meter","pole","line","power"];
 $("impBtn").onclick=()=>{
   const lines=$("imp").value.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith("#"));
   let add=0,upd=0,skip=0,nopos=0;const used=new Set();
   for(const ln of lines){
     const f=ln.split("|").map(s=>s.trim());if(f.length<3){skip++;continue}
-    const r={id:uid(),jibun:f[0],road:f[1],name:f[2],biz:f[3],phone:f[4],kind:f[5],meter:f[6],pole:f[7],line:f[8],lat:parseFloat(f[9]),lng:parseFloat(f[10]),done:false,doneAt:null};
+    const r={id:uid(),jibun:f[0],road:f[1],name:f[2],biz:f[3],phone:f[4],kind:f[5],meter:f[6],pole:f[7],line:f[8],lat:parseFloat(f[9]),lng:parseFloat(f[10]),power:(f[11]||"").replace(/kw$/i,"").trim(),done:false,doneAt:null};
     if(isNaN(r.lat)||isNaN(r.lng)){r.lat=null;r.lng=null}
     const old=R.find(x=>!used.has(x.id)&&x.jibun===r.jibun&&x.name===r.name&&(!x.meter||!r.meter||x.meter===r.meter));
     if(old){used.add(old.id);let ch=false;for(const k of FIELDS)if(r[k]&&r[k]!==old[k]){old[k]=r[k];ch=true}
       if(old.lat==null&&r.lat!=null){old.lat=r.lat;old.lng=r.lng;ch=true}ch?upd++:skip++;continue}
     if(r.lat==null)nopos++;R.push(r);used.add(r.id);add++;
   }
+  let far=0;
+  for(const r of R){if(r.done||!r.pole||r.lat==null||r.plat!=null)continue;
+    const res=poleLocate(r.pole,[r.lat,r.lng]);if(!res)continue;
+    if(dist([r.lat,r.lng],[res.lat,res.lng])>=500){r.plat=res.lat;r.plng=res.lng;r.psize=res.size;far++}}
   save();refresh();$("imp").value="";
+  if(far)setTimeout(()=>toast(`전산화 위치가 주소와 500m 이상 다른 ${far}건을 노란 핀으로 표시했어요`),2400);
   toast([add&&`${add}건 추가`,upd&&`${upd}건 정보 갱신`,skip&&`${skip}건 그대로`,nopos&&`${nopos}건 위치 지정 필요`].filter(Boolean).join(", ")||"추가할 내용이 없어요");
   if(add||upd){show("mapview");fitAll()}
 };
@@ -520,8 +529,8 @@ $("impBtn").onclick=()=>{
 /* 직접 추가 */
 let placing=null;
 function formRec(){const v=id=>$(id).value.trim();if(!v("f_jibun")&&!v("f_road")){toast("주소를 입력해 주세요");return null}
-  return{id:uid(),jibun:v("f_jibun"),road:v("f_road"),name:v("f_name"),biz:v("f_biz"),phone:v("f_phone"),kind:v("f_kind"),meter:v("f_meter"),pole:v("f_pole"),line:v("f_line"),lat:null,lng:null,done:false,doneAt:null}}
-function clearForm(){["f_jibun","f_road","f_name","f_biz","f_phone","f_kind","f_meter","f_pole","f_line"].forEach(i=>$(i).value="")}
+  return{id:uid(),jibun:v("f_jibun"),road:v("f_road"),name:v("f_name"),biz:v("f_biz"),phone:v("f_phone"),kind:v("f_kind"),meter:v("f_meter"),pole:v("f_pole"),line:v("f_line"),power:v("f_power"),lat:null,lng:null,done:false,doneAt:null}}
+function clearForm(){["f_jibun","f_road","f_name","f_biz","f_phone","f_kind","f_meter","f_pole","f_line","f_power"].forEach(i=>$(i).value="")}
 $("addSearch").onclick=()=>{
   const r=formRec();if(!r)return;
   const same=R.find(x=>x.lat!=null&&r.jibun&&lot(x.jibun)===lot(r.jibun));
