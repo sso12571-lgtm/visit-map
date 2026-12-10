@@ -393,7 +393,7 @@ function card(r){
 <dt>계약전력</dt><dd>${r.power?esc(r.power)+" kW":"-"}</dd>
 <dt>계기번호</dt><dd>${esc(r.meter||"-")}</dd>
 <dt>인입주번호</dt><dd>${esc(r.pole||"-")}${r.line?" · "+esc(r.line):""}</dd>
-</dl>${r.plat!=null?`<div class="polebox"><span>전산화번호 위치 (±${r.psize/2||25}m)${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[r.plat,r.plng])):""}</span><span><button data-pgo="${r.id}">보기</button> <button data-pdel="${r.id}">지우기</button></span></div>`:""}${r.fail?`<div class="failbox">불가 (${md(r.failAt)}${r.failBy?" "+esc(r.failBy):""}): ${esc(r.failMemo||"메모 없음")}</div>`:""}<div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button><button class="b-fail" data-fail="${r.id}">불가</button>${r.pole?`<button class="b-look" data-look="${r.id}">조회</button>`:""}`}</div></div>`}
+</dl>${r.plat!=null?`<div class="polebox"><span>전산화번호 위치 (±${r.psize/2||25}m)${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[r.plat,r.plng])):""}${r.paddr?"<br><b>"+esc(r.paddr)+"</b>":""}</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button data-pgo="${r.id}">보기</button><button data-pfind="${r.id}" style="background:#03c75a;color:#fff;border-color:#03c75a">찾기</button><button data-pdel="${r.id}">지우기</button></span></div>`:""}${r.fail?`<div class="failbox">불가 (${md(r.failAt)}${r.failBy?" "+esc(r.failBy):""}): ${esc(r.failMemo||"메모 없음")}</div>`:""}<div class="acts">${r.done?`<button class="b-sub" data-undo="${r.id}">되돌리기 (${md(r.doneAt)}${r.doneBy?" "+esc(r.doneBy):""} 완료)</button>`:`<button class="b-ok" data-done="${r.id}">완료</button><button class="b-fail" data-fail="${r.id}">불가</button>${r.pole?`<button class="b-look" data-look="${r.id}">조회</button>`:""}`}</div></div>`}
 const lot=j=>String(j||"").split(/\s+/).slice(0,2).join(" ");
 let sheetIds=null;
 function openSheet(k,ids){
@@ -425,13 +425,25 @@ document.body.addEventListener("click",e=>{
   const lk=e.target.closest("[data-look]"),pg=e.target.closest("[data-pgo]"),pd=e.target.closest("[data-pdel]");
   if(lk){const r=R.find(x=>x.id===lk.dataset.look);const res=poleLocate(r.pole,r.lat!=null?[r.lat,r.lng]:myPos);
     if(!res){toast("이 전산화번호는 위치를 계산할 수 없어요 ("+r.pole+")");return}
-    r.plat=res.lat;r.plng=res.lng;r.psize=res.size;save();refresh();map.setCenter(LL(res.lat,res.lng));map.setLevel(2);openSheet(sheetKey);
+    r.plat=res.lat;r.plng=res.lng;r.psize=res.size;r.paddr=null;poleAddr(r);save();refresh();map.setCenter(LL(res.lat,res.lng));map.setLevel(2);openSheet(sheetKey);
     toast(`노란 핀으로 표시했어요${r.lat!=null?" · 주소에서 "+fmtD(dist([r.lat,r.lng],[res.lat,res.lng])):""}`)}
+  const pf=e.target.closest("[data-pfind]");
+  if(pf){const r=R.find(x=>x.id===pf.dataset.pfind);closeSheet();
+    poleAddr(r).then(a=>{const q=a||`${r.plat.toFixed(6)},${r.plng.toFixed(6)}`;
+      const link=document.createElement("a");link.href="https://map.naver.com/p/search/"+encodeURIComponent(q);link.target="_blank";link.rel="noopener";document.body.appendChild(link);link.click();link.remove();
+      toast(a?"네이버 지도에서 '"+a+"' 검색":"주소를 못 찾아 좌표로 검색해요")})}
   if(pg){const r=R.find(x=>x.id===pg.dataset.pgo);closeSheet();map.setCenter(LL(r.plat,r.plng));map.setLevel(2)}
-  if(pd){const r=R.find(x=>x.id===pd.dataset.pdel);r.plat=null;r.plng=null;r.psize=null;save();refresh();closeSheet();toast("조회 핀을 지웠어요")}
+  if(pd){const r=R.find(x=>x.id===pd.dataset.pdel);r.plat=null;r.plng=null;r.psize=null;r.paddr=null;save();refresh();closeSheet();toast("조회 핀을 지웠어요")}
   if(o){const r=R.find(x=>x.id===o.dataset.open);if(r.lat==null){startPlace(r.id);return}show("mapview");map.setCenter(LL(r.lat,r.lng));map.setLevel(2);openSheet(r._g)}
 });
 
+/* 전산화 위치 → 지번 주소 (카카오 좌표→주소) */
+function poleAddr(r){return new Promise(ok=>{
+  if(r.paddr)return ok(r.paddr);
+  if(!window.kakao||!kakao.maps||!kakao.maps.services)return ok("");
+  new kakao.maps.services.Geocoder().coord2Address(r.plng,r.plat,(res,st)=>{
+    if(st===kakao.maps.services.Status.OK&&res[0]){const a=res[0].address?res[0].address.address_name:(res[0].road_address||{}).address_name||"";
+      r.paddr=a.replace(/^충청남도 |^충남 /,"충남 ");save();if(sheetKey)openSheet(sheetKey);ok(r.paddr)}else ok("")})})}
 /* 불가: 메모 → 카메라 → 정보 적어서 저장 */
 let failId=null;
 function openFail(id){const r=R.find(x=>x.id===id);if(!r)return;failId=id;
@@ -519,9 +531,9 @@ $("impBtn").onclick=()=>{
   let far=0;
   for(const r of R){if(r.done||!r.pole||r.lat==null||r.plat!=null)continue;
     const res=poleLocate(r.pole,[r.lat,r.lng]);if(!res)continue;
-    if(dist([r.lat,r.lng],[res.lat,res.lng])>=500){r.plat=res.lat;r.plng=res.lng;r.psize=res.size;far++}}
+    if(dist([r.lat,r.lng],[res.lat,res.lng])>=50){r.plat=res.lat;r.plng=res.lng;r.psize=res.size;r.paddr=null;far++;setTimeout(()=>poleAddr(r),far*150)}}
   save();refresh();$("imp").value="";
-  if(far)setTimeout(()=>toast(`전산화 위치가 주소와 500m 이상 다른 ${far}건을 노란 핀으로 표시했어요`),2400);
+  if(far)setTimeout(()=>toast(`전산화 위치가 주소와 50m 이상 다른 ${far}건을 노란 핀으로 표시했어요`),2400);
   toast([add&&`${add}건 추가`,upd&&`${upd}건 정보 갱신`,skip&&`${skip}건 그대로`,nopos&&`${nopos}건 위치 지정 필요`].filter(Boolean).join(", ")||"추가할 내용이 없어요");
   if(add||upd){show("mapview");fitAll()}
 };
